@@ -64,6 +64,12 @@ For the frontend, copy `frontend/.env.example` if the API is not running at `htt
 
 ## Run Locally
 
+Start Elasticsearch (requires Docker):
+
+```bash
+docker compose up -d
+```
+
 Backend:
 
 ```bash
@@ -77,6 +83,28 @@ cd frontend
 npm install
 npm run dev
 ```
+
+## Testing
+
+Unit tests run against mocked Elasticsearch and storage, so they are fast and need nothing installed:
+
+```bash
+go test -race -cover ./...
+```
+
+Integration tests run the service layer against a real Elasticsearch that [testcontainers](https://golang.testcontainers.org/) starts in Docker. They cover behavior the mocks cannot model, such as the refresh delay, same-id overwrites and atomic create:
+
+```bash
+go test -tags=integration -v ./integration/...
+```
+
+| Integration test | What it proves |
+| --- | --- |
+| `TestSaveToES_OverwritesSameID` | A plain index write with an existing id silently replaces the document. This is the root cause of the sign-up race. |
+| `TestAddUser_ConcurrentSameUsername` | 20 simultaneous sign-ups for one username create exactly one account, and only the winner's password works. Fails if sign-up goes back to an overwriting write. |
+| `TestSignInImmediatelyAfterSignUp` | A new user can sign in right away, without waiting for the index to refresh. |
+
+GitHub Actions ([.github/workflows/test.yml](.github/workflows/test.yml)) runs the unit tests, the integration tests and the frontend build on every push to `main` and on every pull request.
 
 ## Deployment
 
