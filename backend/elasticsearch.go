@@ -34,27 +34,47 @@ type ElasticsearchBackend struct {
 	client *elastic.Client
 }
 
-// ========================
-// initialize EsClient, create index
+// InitElasticsearchBackend connects using ES_URL / ES_USERNAME / ES_PASSWORD,
+// creates the indexes if missing, and installs the result as ESBackend.
 func InitElasticsearchBackend() {
+	backend, err := NewElasticsearchBackend(
+		getEnv("ES_URL", "http://localhost:9200"),
+		os.Getenv("ES_USERNAME"),
+		os.Getenv("ES_PASSWORD"),
+	)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("Indexes are created.")
+	ESBackend = backend
+}
+
+// NewElasticsearchBackend connects to the cluster at url and creates the post
+// and user indexes if they do not exist yet. Integration tests use it to point
+// the backend at a throwaway container.
+func NewElasticsearchBackend(url, username, password string) (*ElasticsearchBackend, error) {
 	options := []elastic.ClientOptionFunc{
-		elastic.SetURL(getEnv("ES_URL", "http://localhost:9200")),
+		elastic.SetURL(url),
 		elastic.SetSniff(false),
 	}
-	username := os.Getenv("ES_USERNAME")
-	password := os.Getenv("ES_PASSWORD")
 	if username != "" || password != "" {
 		options = append(options, elastic.SetBasicAuth(username, password))
 	}
 
 	client, err := elastic.NewClient(options...)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
+	if err := ensureIndexes(client); err != nil {
+		return nil, err
+	}
+	return &ElasticsearchBackend{client: client}, nil
+}
 
+func ensureIndexes(client *elastic.Client) error {
 	exists, err := client.IndexExists(constants.POST_INDEX).Do(context.Background())
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	if !exists {
@@ -75,13 +95,13 @@ func InitElasticsearchBackend() {
        }`
 		_, err := client.CreateIndex(constants.POST_INDEX).Body(mapping).Do(context.Background())
 		if err != nil {
-			panic(err)
+			return err
 		}
 	}
 
 	exists, err = client.IndexExists(constants.USER_INDEX).Do(context.Background())
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	if !exists {
@@ -101,12 +121,10 @@ func InitElasticsearchBackend() {
                }`
 		_, err = client.CreateIndex(constants.USER_INDEX).Body(mapping).Do(context.Background())
 		if err != nil {
-			panic(err)
+			return err
 		}
 	}
-	fmt.Println("Indexes are created.")
-
-	ESBackend = &ElasticsearchBackend{client: client}
+	return nil
 }
 
 func getEnv(key, fallback string) string {
